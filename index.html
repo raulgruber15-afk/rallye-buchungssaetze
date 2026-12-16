@@ -255,6 +255,9 @@ h3.sub{font-size:.95em;color:var(--mut);margin:14px 0 6px}
 .pss{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .rc{white-space:nowrap}
 .tk{min-width:122px}.tk-h,.bkfb td{hyphens:auto;-webkit-hyphens:auto;overflow-wrap:anywhere}.bkfb td:last-child{white-space:nowrap;overflow-wrap:normal;hyphens:manual}
+.bclock .bc-s{display:block;text-align:center;font-size:.75em;font-weight:700;color:var(--mut)}.bclock .bc-o{display:block;text-align:center;font-weight:800;color:#6d28d9}
+.vt{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.92em}.vt th{font-size:.82em;color:var(--mut);padding:5px 3px;border-bottom:2px solid #cbd5e1;vertical-align:bottom}.vt td{text-align:center;padding:5px 3px;border-bottom:1px solid #e2e8f0;font-weight:700}.vt .mk-r td{background:#fef9c3}
+.cvn{font:800 13px Inter,system-ui,sans-serif}.cvx{font:700 10px Inter,system-ui,sans-serif;fill:#64748b}
 </style>
 </head>
 <body>
@@ -3474,7 +3477,7 @@ var qrcode = function() {
 // { word, riddle, tasks:[5 Aufgaben – die ersten n werden verwendet], boss:{title, text, viz?, parts:[...]} }
 // Aufgabentypen: mc · num · booking (siehe Engine). Werte immer aus denselben Variablen erzeugen.
 window.GAME = {
-  title: 'Das Rallye Spiel',
+  title: 'Das Rallye Spiel', tab: 'Buchungssätze',
   subtitle: 'Tresor-Edition · Buchungssätze · Kapitel 3 bis 7',
   topics: [
     { id: 'T3', name: 'Kapitel 3 · Kreditverkehr und Verluste aus Forderungen', short: 'K3 Kreditverkehr', color: '#2563eb', icon: '💳' },
@@ -3880,7 +3883,7 @@ window.GAME = {
 (function () {
   'use strict';
   const G = window.GAME;
-  const CFG = Object.assign({ taskPoints: 10, retryCost: 3, minTaskPoints: 2, wordPoints: 10, bossPoints: 40, bossLockPenalty: 10, bossWrongSeconds: 20, bossLockSeconds: 60, bonusPerSeconds: 10, tasksPerStage: 4, bossMinutes: 5, gameMinutes: 35, fastSeconds: 480, showSolutions: false, topicPrefix: 'lernrallye' }, G.config || {});
+  const CFG = Object.assign({ taskPoints: 10, retryCost: 3, minTaskPoints: 2, wordPoints: 10, bossPoints: 40, bossWrongPenalty: 2, bonusPerSeconds: 10, tasksPerStage: 4, bossMinutes: 5, gameMinutes: 35, fastSeconds: 480, showSolutions: false, topicPrefix: 'lernrallye' }, G.config || {});
   const QS = new URLSearchParams(location.search);
   const TEST = QS.has('test');
   const BROKERS = QS.get('broker') ? QS.get('broker').split(',') : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
@@ -3936,7 +3939,7 @@ window.GAME = {
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
   // ------------------------------------------------------------------ content
-  // Tresor-Modus: Etappe = n Aufgaben (Buchstaben) + Losungswort + Boss auf Zeit
+  // Tresor-Modus: Etappe = n Aufgaben (Buchstaben) + Losungswort + Boss mit Bonuszeit (keine Sperre)
   function buildPost(post, seed, n) {
     n = n || CFG.tasksPerStage;
     const raw = post.build(makeRng(seed), H), rs = makeRng(seed + '|ui'), b = raw.boss;
@@ -4018,6 +4021,8 @@ window.GAME = {
       if (v.kind === 'bars') return vizBars(v);
       if (v.kind === 'flow') return vizFlow(v);
       if (v.kind === 'netto') return vizNetto(v);
+      if (v.kind === 'table') return vizTable(v);
+      if (v.kind === 'curves') return vizCurves(v);
     } catch (e) { console.warn(e); }
     return '';
   }
@@ -4055,6 +4060,14 @@ window.GAME = {
   }
   function vizFlow(v) {
     return `<div class="viz"><div class="flow">${v.steps.map((s, i) => `${i ? '<div class="fa">➜</div>' : ''}<div class="fs ${i === v.active ? 'act' : ''} ${v.active >= 0 && i < v.active ? 'past' : ''}" style="animation-delay:${i * 90}ms"><div class="fi">${s.icon}</div><b>${esc(s.label)}</b><small>${esc(s.sub || '')}</small></div>`).join('')}</div></div>`;
+  }
+  function vizTable(v) {
+    return `<div class="viz"><div class="viz-t">📋 ${esc(v.title || 'Tabelle')}</div><table class="vt"><tr>${v.head.map(x => `<th>${esc(x)}</th>`).join('')}</tr>${v.rows.map((r, i) => `<tr class="${v.mark === i ? 'mk-r' : ''}">${r.map(x => `<td>${typeof x === 'number' ? fmt(x) : esc(x)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  }
+  function vizCurves(v) {
+    const W = 340, Hh = 210, l = 34, b = 26, t = 10, rr = 22, X = x => l + (W - l - rr) * (x - v.x[0]) / (v.x[1] - v.x[0]), Y = y => Hh - b - (Hh - b - t) * (y - v.y[0]) / (v.y[1] - v.y[0]);
+    const lines = v.series.map(s => { const p = s.pts.filter(q => q[1] <= v.y[1] && q[1] >= v.y[0]), e = p[p.length - 1]; return `<polyline points="${p.map(q => X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="3" stroke-linejoin="round"/><text x="${(X(e[0]) + 5).toFixed(1)}" y="${(Y(e[1]) + 4 + (s.dy || 0)).toFixed(1)}" class="cvn" fill="${s.color}">${esc(s.name)}</text>`; }).join('');
+    return `<div class="viz"><div class="viz-t">📈 ${esc(v.title || '')}</div><svg viewBox="0 0 ${W} ${Hh}" class="bars"><path d="M${l} ${t}V${Hh - b}H${W - 8}" fill="none" stroke="#64748b" stroke-width="1.5"/><text x="${l - 4}" y="${t + 2}" class="cvx" text-anchor="end">${esc(v.yl || 'CHF')}</text><text x="${W - 8}" y="${Hh - 8}" class="cvx" text-anchor="end">${esc(v.xl || 'Menge')}</text>${lines}</svg></div>`;
   }
   function vizNetto(v) {
     const g = v.gross.v, m = v.minus.v, pct = clamp(m / g * 100, 0, 100);
@@ -4144,7 +4157,7 @@ window.GAME = {
       if (o.t === 'snap' && typeof o.seq === 'number' && o.seq >= g.seq && S.phase !== 'lobby') {
         const done = {}, fails = {};
         S.posts.forEach(p => { if (o.done && o.done[p]) done[p] = { pts: clamp(Math.round(+o.done[p].pts || 0), 0, MAXPTS) }; if (o.fails && o.fails[p]) fails[p] = clamp(+o.fails[p] || 0, 0, 99); });
-        (Array.isArray(o.evs) ? o.evs : []).forEach(ev => { if (!ev || typeof ev.i !== 'number' || ev.i <= (g.evI || 0) || !S.posts.includes(ev.p)) return; g.evI = ev.i; if (ev.k === 'word') tick(`🔓 ${g.name} hat das Losungswort von ${ev.p} geknackt – der Tresor ist offen!`); if (ev.k === 'lock') tick(`⛔ ${g.name}: Tresor ${ev.p} ist zugefallen – ${CFG.bossLockSeconds} s Sperre`, 'warn'); });
+        (Array.isArray(o.evs) ? o.evs : []).forEach(ev => { if (!ev || typeof ev.i !== 'number' || ev.i <= (g.evI || 0) || !S.posts.includes(ev.p)) return; g.evI = ev.i; if (ev.k === 'word') tick(`🔓 ${g.name} hat das Losungswort von ${ev.p} geknackt – der Tresor ist offen!`); });
         S.posts.forEach(p => { if (done[p] && !g.done[p]) { tick(`💰 ${g.name} knackt den Tresor ${p} «${POST[p].title}» (+${done[p].pts})`, 'ok'); g.lastAt = Date.now(); } });
         const FAST = (CFG.fastSeconds || 210) * 1000, streak = clamp(+o.streak || 0, 0, 999);
         S.posts.forEach(p => { const ms = o.dur && +o.dur[p]; if (done[p] && !g.done[p] && ms > 0 && ms < FAST) flash(g, '⚡', `⚡ ${g.name} hat Etappe ${p} in nur ${mmss(ms)} geschafft!`); });
@@ -4169,15 +4182,28 @@ window.GAME = {
     setInterval(updateClock, 500);
 
     function flash(g, icon, txt) { g.flashUntil = Date.now() + 4500; g.flashIcon = icon; tick(txt, 'hot'); setTimeout(() => render(), 4600); }
-    let audio = null, musicOn = store.get('rallye.music') !== false;
+    let ac = null, gain = null, srcN = null, bufP = null, want = false, fan = null, musicOn = store.get('rallye.music') !== false;
+    const loadMusic = new Promise(res => { if (window.GAME_MUSIC) return res(true); const sc = document.createElement('script'); sc.src = 'musik.js'; sc.onload = () => res(!!window.GAME_MUSIC); sc.onerror = () => res(false); document.head.appendChild(sc); });
+    loadMusic.then(ok => { if (!ok) $$('#bmus').forEach(b => b.style.display = 'none'); });
     function music(play) {
-      try {
-        if (!window.GAME_MUSIC) { const b = $('#bmus'); if (b) b.style.display = 'none'; return; }
-        if (!audio) { audio = new Audio(window.GAME_MUSIC); audio.loop = true; audio.volume = 0.35; audio.onerror = () => { audio = null; const b = $('#bmus'); if (b) b.style.display = 'none'; }; }
-        if (play && musicOn && S.phase !== 'ended') { const pr = audio.play(); if (pr && pr.catch) pr.catch(() => { }); } else audio.pause();
-      } catch (e) { }
+      want = !!play && musicOn;
       const b = $('#bmus'); if (b) b.textContent = musicOn ? '🔊' : '🔇';
+      try {
+        if (!ac) { if (!want) return; ac = new (window.AudioContext || window.webkitAudioContext)(); gain = ac.createGain(); gain.gain.value = 0.4; gain.connect(ac.destination); }
+        if (want) ac.resume(); else { ac.suspend(); return; }
+        if (!bufP) bufP = loadMusic.then(ok => { if (!ok) throw 0; const bin = atob(window.GAME_MUSIC.split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < u.length; i++) u[i] = bin.charCodeAt(i); return ac.decodeAudioData(u.buffer); });
+        bufP.then(buf => { if (srcN) return; const lp = window.GAME_MUSIC_LOOP || [0, buf.duration]; srcN = ac.createBufferSource(); srcN.buffer = buf; srcN.loop = true; srcN.loopStart = lp[0]; srcN.loopEnd = lp[1]; srcN.connect(gain); srcN.start(0, lp[0]); }).catch(() => { });
+      } catch (e) { }
     }
+    function fanfare(play) {
+      try {
+        if (!play) { if (fan) fan.pause(); return; }
+        if (!musicOn || fan) return;
+        loadMusic.then(ok => { if (!ok || !window.GAME_FANFARE || view !== 'final') return; fan = new Audio(window.GAME_FANFARE); fan.volume = 0.6; const pr = fan.play(); if (pr && pr.catch) pr.catch(() => { }); });
+      } catch (e) { }
+    }
+    // Nach dem Neuladen erlaubt der Browser Ton erst nach einem Klick: erster Klick startet die Musik wieder
+    document.addEventListener('click', () => { if (S.phase === 'running' && musicOn && (!ac || ac.state !== 'running')) music(true); });
     function startGame() {
       const ids = S.order.filter(g => S.groups[g]), N = S.posts.length;
       ids.forEach((gid, i) => { S.groups[gid].start = Math.floor(i * N / ids.length) % N; });
@@ -4186,7 +4212,7 @@ window.GAME = {
     }
     function pause() { if (S.phase !== 'running') return; S.phase = 'paused'; S.pausedAt = Date.now(); music(false); tick('⏸ Pause'); save(); publish(); render(true); }
     function resume() { if (S.phase !== 'paused') return; S.endsAt += Date.now() - S.pausedAt; S.pausedAt = null; S.phase = 'running'; music(true); tick('▶ Weiter geht’s'); save(); publish(); render(true); }
-    function endGame(msg) { if (S.phase === 'ended') return; if (S.phase === 'paused') { S.endsAt += Date.now() - S.pausedAt; S.pausedAt = null; } S.phase = 'ended'; S.endedAt = Date.now(); music(false); tick(msg || '🏁 Spielende'); save(); publish(); view = 'final'; render(true); bigBoom(); }
+    function endGame(msg) { if (S.phase === 'ended') return; if (S.phase === 'paused') { S.endsAt += Date.now() - S.pausedAt; S.pausedAt = null; } S.phase = 'ended'; S.endedAt = Date.now(); music(false); tick(msg || '🏁 Spielende'); save(); publish(); view = 'final'; render(true); bigBoom(); fanfare(true); }
     function showWinner(g) {
       const d = document.createElement('div'); d.className = 'win-ov';
       d.innerHTML = `<div class="win-box"><div class="trophy">🏆</div><h1 style="color:${g.color}">${esc(g.name)}</h1><p>hat als erste Gruppe alle Tresore geknackt!</p><small>Das Spiel läuft weiter – die anderen kämpfen um die Plätze.</small></div>`;
@@ -4214,7 +4240,7 @@ window.GAME = {
         <div class="tbtns"><span id="net" class="net">📡 …</span>
         ${run ? `<button class="btn sm" id="bmode">${mode === 'track' ? '▦ Matrix' : '🏁 Rennbahn'}</button><button class="btn sm" id="bpause">${S.phase === 'paused' ? '▶ Weiter' : '⏸ Pause'}</button><button class="btn sm red" id="bend">⏹ Beenden</button>` : ''}
         ${S.phase === 'ended' ? `<button class="btn sm" id="bfinal">🏆 Siegerehrung</button><button class="btn sm" id="bstats">📈 Auswertung</button><button class="btn sm" id="bnewg">＋ Neues Spiel</button>` : ''}
-        ${run ? `<button class="btn sm" id="bqr" title="QR-Code für Nachzügler">▣ QR</button>${window.GAME_MUSIC ? `<button class="btn sm" id="bmus" title="Musik ein/aus">${musicOn ? '🔊' : '🔇'}</button>` : ''}` : ''}<button class="btn sm" id="bfs" title="Vollbild">⛶</button></div></div>`;
+        ${run ? `<button class="btn sm" id="bqr" title="QR-Code für Nachzügler">▣ QR</button><button class="btn sm" id="bmus" title="Musik ein/aus">${musicOn ? '🔊' : '🔇'}</button>` : ''}<button class="btn sm" id="bfs" title="Vollbild">⛶</button></div></div>`;
     }
     function bindTop() {
       const on = (s, f) => { const e = $(s); if (e) e.onclick = f; };
@@ -4222,10 +4248,10 @@ window.GAME = {
       on('#bpause', () => S.phase === 'paused' ? resume() : pause());
       on('#bend', async () => { const r = await modal('<h3>Spiel jetzt beenden?</h3><p>Die aktuelle Rangliste wird zum Endstand.</p>', [{ label: 'Beenden', value: 1, cls: 'red' }, { label: 'Abbrechen', value: 0 }]); if (r.value) endGame('🏁 Die Lehrperson hat das Spiel beendet'); });
       on('#bfinal', () => { view = 'final'; render(true); });
-      on('#bstats', () => { view = 'stats'; render(true); });
+      on('#bstats', () => { fanfare(false); view = 'stats'; render(true); });
       on('#bnewg', async () => { const r = await modal('<h3>Neues Spiel erstellen?</h3><p>Es entsteht ein neuer Code. Dieses Spiel bleibt gespeichert.</p>', [{ label: 'Neues Spiel', value: 1, cls: 'pri' }, { label: 'Abbrechen', value: 0 }]); if (r.value) location.href = '?host=' + gameCode(); });
       on('#bqr', showQR);
-      on('#bmus', () => { musicOn = !musicOn; store.set('rallye.music', musicOn); music(musicOn && S.phase === 'running'); });
+      on('#bmus', e => { e.stopPropagation(); musicOn = !musicOn; store.set('rallye.music', musicOn); music(musicOn && S.phase === 'running'); });
       on('#bfs', () => { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch (e) { } });
       updateNet(); updateClock();
     }
@@ -4245,7 +4271,7 @@ window.GAME = {
           <div class="lb-r"><div class="card"><h2>Gruppen <span id="gcnt"></span></h2><div id="chips" class="chips"></div><p class="hint">Antippen zum Umbenennen oder Entfernen.</p></div>
             <div class="card"><h2>Einstellungen</h2><div class="set"><span>Spieldauer</span><button class="btn sm" id="dm">−</button><b id="dur">${S.durationMin} Min.</b><button class="btn sm" id="dp">＋</button></div>
               <div class="set"><span>Aufgaben pro Etappe</span><button class="btn sm" id="tm">−</button><b id="ntk">${S.nTasks}</b><button class="btn sm" id="tp">＋</button></div>
-              <div class="set"><span>Tresor-Countdown</span><button class="btn sm" id="bm">−</button><b id="bmin">${S.bossMin} Min.</b><button class="btn sm" id="bp">＋</button></div><h3 class="sub">Etappen (Kapitel)</h3>
+              <div class="set"><span>Bonuszeit am Tresor</span><button class="btn sm" id="bm">−</button><b id="bmin">${S.bossMin} Min.</b><button class="btn sm" id="bp">＋</button></div><h3 class="sub">Etappen (Kapitel)</h3>
               <div class="pss">${byT}</div><p class="hint" id="est"></p></div>
             <button class="btn pri huge" id="bstart">🚦 Spiel starten</button></div></div>`;
         bindTop();
@@ -4255,14 +4281,14 @@ window.GAME = {
         const setB = d => { S.bossMin = clamp((S.bossMin || CFG.bossMinutes) + d, 2, 10); save(); $('#bmin').textContent = S.bossMin + ' Min.'; est(); schedule(); };
         $('#tm').onclick = () => setN(-1); $('#tp').onclick = () => setN(1); $('#bm').onclick = () => setB(-1); $('#bp').onclick = () => setB(1);
         $$('.ps input').forEach(cb => cb.onchange = () => { const sel = $$('.ps input').filter(c => c.checked).map(c => c.value); if (!sel.length) { cb.checked = true; return toast('Mindestens eine Etappe nötig.'); } S.posts = POSTS.map(p => p.id).filter(x => sel.includes(x)); save(); est(); schedule(); });
-        $('#bstart').onclick = async () => { if (!S.order.length) return toast('Noch keine Gruppe angemeldet.'); const r = await modal(`<h3>Spiel mit ${S.order.length} Gruppen starten?</h3><p>${S.posts.length} Etappen · ${S.nTasks} Aufgaben pro Etappe · Tresor ${S.bossMin} Min. · Spieldauer ${S.durationMin} Min. Später beitretende Gruppen steigen direkt ein.</p>`, [{ label: 'Start!', value: 1, cls: 'pri' }, { label: 'Abbrechen', value: 0 }]); if (r.value) startGame(); };
+        $('#bstart').onclick = async () => { if (!S.order.length) return toast('Noch keine Gruppe angemeldet.'); const r = await modal(`<h3>Spiel mit ${S.order.length} Gruppen starten?</h3><p>${S.posts.length} Etappen · ${S.nTasks} Aufgaben pro Etappe · Bonuszeit am Tresor ${S.bossMin} Min. · Spieldauer ${S.durationMin} Min. Später beitretende Gruppen steigen direkt ein.</p>`, [{ label: 'Start!', value: 1, cls: 'pri' }, { label: 'Abbrechen', value: 0 }]); if (r.value) startGame(); };
         est();
       }
       const gs = S.order.map(gid => S.groups[gid]).filter(Boolean);
       $('#gcnt').textContent = `(${gs.length})`;
       $('#chips').innerHTML = gs.length ? gs.map(g => `<button class="chip" data-g="${esc(g.gid)}" style="--c:${g.color}">${esc(g.name)}</button>`).join('') : '<div class="empty">Warten auf Gruppen …<span class="dots"><i></i><i></i><i></i></span></div>';
       $$('#chips .chip').forEach(b => b.onclick = () => groupMenu(b.dataset.g));
-      function est() { const per = 1.6 * S.nTasks + 1 + 0.8 * S.bossMin, k = Math.max(1, Math.floor(S.durationMin * 0.9 / per)); $('#est').textContent = `≈ ${Math.round(per)} Min. pro Etappe → in ${S.durationMin} Min. schafft eine Gruppe etwa ${Math.min(k, S.posts.length)} von ${S.posts.length} Etappen. ${k < S.posts.length ? 'Nicht alle werden fertig – dann entscheidet die Rangliste (Etappen, dann Punkte). Dank der Rotation ist trotzdem jedes Kapitel in der Klasse abgedeckt.' : ''}`; }
+      function est() { const per = 1.6 * S.nTasks + 1 + 0.8 * S.bossMin, k = Math.max(1, Math.floor(S.durationMin * 0.9 / per)); $('#est').textContent = `≈ ${Math.round(per)} Min. pro Etappe → in ${S.durationMin} Min. schafft eine Gruppe etwa ${Math.min(k, S.posts.length)} von ${S.posts.length} Etappen. ${k < S.posts.length ? 'Nicht alle werden fertig – dann entscheidet die Rangliste (Etappen, dann Punkte). Dank der Rotation ist trotzdem jede Etappe in der Klasse abgedeckt.' : ''}`; }
     }
     // Spiel
     const TRACK_D = 'M 200 150 L 1100 150 A 150 150 0 0 1 1100 450 L 270 450 A 150 150 0 0 0 270 750 L 1160 750';
@@ -4322,7 +4348,7 @@ window.GAME = {
         if (mode === 'track') placeCheckpoints();
       }
       if (mode === 'track') updateTokens(gs);
-      else $('#mx').innerHTML = `<table class="mxt"><tr><th>Gruppe</th>${S.posts.map(p => `<th style="color:${topicOf(p).color}">${topicOf(p).icon}<br>${p}</th>`).join('')}<th>Punkte</th></tr>${gs.map(g => { const raw = S.groups[g.gid]; return `<tr class="${raw.flashUntil > now ? 'flash' : ''}"><td><i class="dot" style="background:${g.color}"></i>${esc(g.name)}</td>${S.posts.map(p => { const d = raw.done[p], f = raw.fails[p] || 0; return `<td class="${d ? 'ok' : g.cur === p ? 'cur' : ''}">${d ? '💰<small>' + d.pts + '</small>' : g.cur === p ? '▶<small>' + esc(g.stg || '') + '</small>' : ''}${f ? `<span class="fl">⛔${f}</span>` : ''}</td>`; }).join('')}<td><b>${g.pts}</b></td></tr>`; }).join('')}</table>`;
+      else $('#mx').innerHTML = `<table class="mxt"><tr><th>Gruppe</th>${S.posts.map(p => `<th style="color:${topicOf(p).color}">${topicOf(p).icon}<br>${p}</th>`).join('')}<th>Punkte</th></tr>${gs.map(g => { const raw = S.groups[g.gid]; return `<tr class="${raw.flashUntil > now ? 'flash' : ''}"><td><i class="dot" style="background:${g.color}"></i>${esc(g.name)}</td>${S.posts.map(p => { const d = raw.done[p]; return `<td class="${d ? 'ok' : g.cur === p ? 'cur' : ''}">${d ? '💰<small>' + d.pts + '</small>' : g.cur === p ? '▶<small>' + esc(g.stg || '') + '</small>' : ''}</td>`; }).join('')}<td><b>${g.pts}</b></td></tr>`; }).join('')}</table>`;
       $('#rank').innerHTML = gs.length ? gs.map((g, i) => { const raw = S.groups[g.gid], fl = raw && raw.flashUntil > now; return `<div class="rr ${g.finishedAt ? 'fin' : ''} ${fl ? 'flash' : ''}" data-g="${esc(g.gid)}" title="Antippen: umbenennen/entfernen"><span class="rm">${medal(i)}</span><i class="dot" style="background:${g.color}"></i><span class="rn">${esc(g.name)}${fl ? ` <span class="fxi">${raw.flashIcon}</span>` : ''}</span><span class="rp"><span class="pb"><span style="width:${g.done.length / S.posts.length * 100}%;background:${g.color}"></span></span>${g.done.length}/${S.posts.length}</span><b class="rpt">${g.pts}</b>${g.cur && !g.finishedAt ? `<span class="rc" style="background:${topicOf(g.cur).color}">${g.cur} ${esc(g.stg || '')}</span>` : g.finishedAt ? '<span class="rc fin">🏁</span>' : '<span class="rc"></span>'}</div>`; }).join('') : '<div class="empty">Noch keine Gruppen</div>';
       $$('#rank .rr').forEach(el => el.onclick = () => groupMenu(el.dataset.g));
       $('#tick').innerHTML = S.ticker.slice(-6).reverse().map(t => `<div class="tkr ${t.cls}">${esc(t.txt)}</div>`).join('');
@@ -4335,7 +4361,7 @@ window.GAME = {
       if (!force && built === 'final' && sig === finSig) return;
       finSig = sig; built = 'final';
       app.innerHTML = topbar() + `<div class="final"><h1>🏆 Siegerehrung</h1><div class="podium">${ord.map(i => `<div class="pod p${i}"><div class="pn" style="color:${top[i].color}">${esc(top[i].name)}</div><div class="pinfo">${top[i].done.length}/${S.posts.length} Tresore · ${top[i].pts} Pkt.</div><div class="pblk" style="background:${top[i].color}">${medal(i)}</div></div>`).join('')}</div>
-        <div class="card rest">${gs.map((g, i) => `<div class="rr"><span class="rm">${medal(i)}</span><i class="dot" style="background:${g.color}"></i><span class="rn">${esc(g.name)}</span><span class="rp">${g.done.length}/${S.posts.length} Tresore${g.fails ? ` · ${g.fails}× zugefallen` : ''}</span><b class="rpt">${g.pts} Pkt.</b></div>`).join('')}</div></div>`;
+        <div class="card rest">${gs.map((g, i) => `<div class="rr"><span class="rm">${medal(i)}</span><i class="dot" style="background:${g.color}"></i><span class="rn">${esc(g.name)}</span><span class="rp">${g.done.length}/${S.posts.length} Tresore</span><b class="rpt">${g.pts} Pkt.</b></div>`).join('')}</div></div>`;
       bindTop();
     }
     function renderStats() {
@@ -4367,7 +4393,8 @@ window.GAME = {
     const cache = new Map();
     const save = () => { if (!DEMO) store.set(KEY, P); };
     const me = () => S && P && S.groups.find(g => g.gid === P.gid);
-    const BOSSPH = ['bq', 'bfb', 'locked'];
+    const BOSSPH = ['bq', 'bfb'];
+    if (P && P.run && P.run.phase === 'locked') { P.run.phase = 'bossIntro'; P.run.lockUntil = null; } // Spielstand aus älterer Version
     const liveOf = r => r ? r.tPts.reduce((s, x) => s + (x || 0), 0) + (r.wordPts || 0) : 0;
     const total = () => Object.values(P.done).reduce((s, d) => s + d.pts, 0) + (P.run && P.run.phase !== 'result' ? liveOf(P.run) : 0);
     const base = r => DEMO ? `demo|${demoSeed}|${r.postId}` : `${id}|${P.gid}|${r.postId}`;
@@ -4377,7 +4404,7 @@ window.GAME = {
     const meta = () => { const r = P.run; return memo(`m|${base(r)}|${r.n}`, () => { const m = stageMeta(POST[r.postId], base(r) + '|m'); m.tiles = scramble(m.word, base(r) + '|s'); m.ch = chunks(m.word.length, r.n); return m; }); };
     const taskPts = r => Math.max(CFG.minTaskPoints, CFG.taskPoints - CFG.retryCost * (r.tAtt[r.idx] - 1));
     function addEv(k, p) { P.evI = (P.evI || 0) + 1; P.evs = (P.evs || []).concat({ i: P.evI, k, p }).slice(-8); }
-    function stgOf(r) { if (!r) return ''; if (['intro', 'q', 'fb'].includes(r.phase)) return `🔤${r.tPts.filter(x => x != null).length}/${r.n}`; if (r.phase === 'word') return '🧩'; if (r.phase === 'locked') return '⛔'; if (r.phase === 'result') return '✅'; return '🔐'; }
+    function stgOf(r) { if (!r) return ''; if (['intro', 'q', 'fb'].includes(r.phase)) return `🔤${r.tPts.filter(x => x != null).length}/${r.n}`; if (r.phase === 'word') return '🧩'; if (r.phase === 'result') return '✅'; return '🔐'; }
     function progOf(r) { if (!r) return 0; if (r.phase === 'result') return 1; const solved = r.tPts.filter(x => x != null).length, w = r.wordOk ? 1 : 0, b = r.bOk && r.nParts ? r.bOk.filter(Boolean).length / r.nParts : 0; return (solved + w + b) / (r.n + 2); }
     function snap() { const r = P.run, act = r && r.phase !== 'result'; return { t: 'snap', gid: P.gid, name: P.name, seq: P.seq, done: P.done, fails: P.fails, streak: P.streak || 0, dur: P.dur || {}, cur: act ? r.postId : null, prog: act ? progOf(r) : 0, live: act ? liveOf(r) : 0, stg: act ? stgOf(r) : '', evs: P.evs || [], stats: P.stats }; }
     function send(bump) { if (DEMO || !P || !net) return; if (bump !== false) { P.seq = (P.seq || 0) + 1; save(); } net.pub(TOPIC(id) + '/u', snap(), false); }
@@ -4444,14 +4471,13 @@ window.GAME = {
       const now = r.pausedAt || Date.now();
       if ((r.phase === 'bq' || r.phase === 'bfb') && r.deadline) {
         const rem = r.deadline - now, el = $('#btimer'); if (el) el.innerHTML = bossClock(rem, r.bossSec * 1000);
-        if (rem <= 0 && !r.pausedAt) lockBoss();
-      } else if (r.phase === 'locked') {
-        const rem = r.lockUntil - now, el = $('#lockcd'); if (el) el.textContent = Math.max(0, Math.ceil(rem / 1000));
-        if (rem <= 0 && !r.pausedAt) { r.phase = 'bossIntro'; r.lockUntil = null; commit(); }
       }
     }
-    function bossClock(rem, tot) { const f = clamp(rem / tot, 0, 1), col = f > 0.5 ? '#16a34a' : f > 0.25 ? '#f59e0b' : '#dc2626'; return `<div class="bclock ${f <= 0.25 ? 'hurry' : ''}"><span class="bc-t" style="color:${col}">🔐 ${mmss(rem)}</span><span class="bc-b"><span style="width:${(f * 100).toFixed(1)}%;background:${col}"></span></span></div>`; }
-
+    function bossClock(rem, tot) {
+      if (rem <= 0) return '<div class="bclock over"><span class="bc-o">🔐 Bonuszeit vorbei – der Tresor bleibt offen. Löst in Ruhe weiter!</span></div>';
+      const f = clamp(rem / tot, 0, 1), col = f > 0.5 ? '#16a34a' : f > 0.25 ? '#f59e0b' : '#7c3aed';
+      return `<div class="bclock"><span class="bc-t" style="color:${col}">🎁 ${mmss(rem)}</span><span class="bc-s">Bonuszeit · danach geht es ohne Bonus weiter</span><span class="bc-b"><span style="width:${(f * 100).toFixed(1)}%;background:${col}"></span></span></div>`;
+    }
     // --- main views
     function main(v) {
       window.scrollTo(0, 0);
@@ -4460,7 +4486,7 @@ window.GAME = {
         box.innerHTML = `<div class="pv"><div class="hero sm"><div class="hero-ic">${G.topics.map(t => `<span style="background:${t.color}">${t.icon}</span>`).join('')}</div><h1>${brand()}</h1><p>Spiel <b>${esc(id)}</b></p></div>
           <form class="card" id="fn"><h2>Eure Gruppe</h2><label class="lbl">Gruppenname</label><input id="gn" class="inp" maxlength="20" placeholder="z. B. Die Bilanzhaie" autocomplete="off">
           <p class="hint">🔒 Datenschutz: Nur einen Gruppennamen eingeben – keine Vor- oder Nachnamen.</p><button class="btn pri huge">Beitreten 🚀</button></form>
-          <div class="card rules"><h3>So funktioniert’s</h3><ul><li>Jedes Kapitel ist eine <b>Etappe mit einem Tresor</b> 🔐. Jede Gruppe startet in einem anderen Kapitel.</li><li>Löst die Aufgaben: Nur eine <b>ganz richtige</b> Antwort bringt euch Buchstaben 🔤. Sonst kommt dieselbe Aufgabe mit neuen Zahlen.</li><li>Aus allen Buchstaben bildet ihr das <b>Losungswort</b> 🧩 – damit öffnet ihr den Tresor.</li><li>Im Tresor wartet die <b>Boss-Aufgabe auf Zeit</b> ⏱. Jede falsche Abgabe kostet ${CFG.bossWrongSeconds} s. Läuft die Zeit ab, fällt der Tresor zu.</li><li>Tresor geknackt = Etappe geschafft → das nächste Kapitel wird freigeschaltet. 🏆</li></ul></div></div>`;
+          <div class="card rules"><h3>So funktioniert’s</h3><ul><li>Jede <b>Etappe hat einen Tresor</b> 🔐. Die Gruppen starten in verschiedenen Etappen.</li><li>Löst die Aufgaben: Nur eine <b>ganz richtige</b> Antwort bringt euch Buchstaben 🔤. Sonst kommt dieselbe Aufgabe mit neuen Zahlen.</li><li>Aus allen Buchstaben bildet ihr das <b>Losungswort</b> 🧩 – damit öffnet ihr den Tresor.</li><li>Im Tresor wartet die <b>Boss-Aufgabe</b>. Wer schnell ist, holt Bonuspunkte 🎁. Ist die Bonuszeit vorbei, bleibt der Tresor trotzdem offen. Jede falsche Abgabe kostet ${CFG.bossWrongPenalty} Punkte.</li><li>Tresor geknackt = Etappe geschafft → die nächste Etappe wird freigeschaltet. 🏆</li></ul></div></div>`;
         $('#fn').onsubmit = e => { e.preventDefault(); const n = cleanName($('#gn').value); if (n.length < 2) return toast('Bitte einen Gruppennamen eingeben.'); P = newP(uid(14), n); save(); net.pub(TOPIC(id) + '/u', { t: 'join', gid: P.gid, name: n }, false); refresh(); };
         return;
       }
@@ -4475,7 +4501,7 @@ window.GAME = {
         box.innerHTML = `<div class="pv"><div class="card post-card" style="--c:${t.color}"><div class="pc-top"><span class="pc-ic">${POST[pid].icon}</span><div><small>${t.icon} ${esc(t.short || t.name)}</small><h2>${esc(POST[pid].title)}</h2></div></div>
           <div class="pc-n">Etappe ${k + 1} von ${S.posts.length}</div>
           <div class="pmap">${ord.map(p => `<span class="${P.done[p] ? 'd' : p === pid ? 'n' : ''}" style="--c:${topicOf(p).color}">${P.done[p] ? '✓' : p}</span>`).join('<i></i>')}</div>
-          <ul class="struct"><li>🔤 ${n} Aufgaben · jede ganz richtige Lösung bringt Buchstaben</li><li>🧩 Losungswort bilden · öffnet den Tresor</li><li>🔐 Boss-Aufgabe auf Zeit · ${bm} Minuten</li></ul>
+          <ul class="struct"><li>🔤 ${n} Aufgaben · jede ganz richtige Lösung bringt Buchstaben</li><li>🧩 Losungswort bilden · öffnet den Tresor</li><li>🔐 Boss-Aufgabe · ${bm} Minuten Bonuszeit, keine Sperre</li></ul>
           <button class="btn pri huge" id="bgo">Etappe starten 🚀</button></div></div>`;
         $('#bgo').onclick = () => startPost(pid);
         return;
@@ -4516,7 +4542,7 @@ window.GAME = {
         const items = curBoss(), it = items[r.bIdx], ans = collect(it), g = grade(it, ans), full = g.score >= it.points - 1e-9;
         stat(r, it, g.score); P.streak = full ? (P.streak || 0) + 1 : 0;
         r.last = { score: g.score, ans, full, part: r.bIdx };
-        if (full) r.bOk[r.bIdx] = true; else r.deadline -= CFG.bossWrongSeconds * 1000;
+        if (full) r.bOk[r.bIdx] = true; else r.bossFails++;
         r.phase = 'bfb'; commit();
       }
     }
@@ -4539,6 +4565,7 @@ window.GAME = {
         toast('Das ist nicht das Losungswort – schaut euch die Buchstaben nochmals an.');
       }
     }
+    const bossPts = r => Math.max(CFG.bossPoints / 2, CFG.bossPoints - CFG.bossWrongPenalty * r.bossFails);
     function openVault() { const r = P.run, items = curBoss(); r.nParts = items.length; r.bOk = []; r.bIdx = 0; r.last = null; r.deadline = Date.now() + r.bossSec * 1000; r.pausedAt = S && S.phase === 'paused' ? Date.now() : null; sel = null; r.phase = 'bq'; commit(); }
     function afterBossFb() {
       const r = P.run;
@@ -4549,14 +4576,9 @@ window.GAME = {
       } else r.phase = 'bq';
       commit();
     }
-    function lockBoss() {
-      const r = P.run; if (!r || !['bq', 'bfb'].includes(r.phase)) return;
-      r.phase = 'locked'; r.lockUntil = Date.now() + CFG.bossLockSeconds * 1000; r.deadline = null; r.bossAtt++; r.bossFails++; r.bOk = []; r.bIdx = 0; r.last = null;
-      P.fails[r.postId] = (P.fails[r.postId] || 0) + 1; addEv('lock', r.postId); commit();
-    }
     function solveBoss() {
       const r = P.run, now = Date.now(), rest = Math.max(0, r.deadline - now), pid = r.postId;
-      r.rest = rest; r.bossPts = Math.max(CFG.bossPoints / 2, CFG.bossPoints - CFG.bossLockPenalty * r.bossFails); r.bonus = Math.floor(rest / 1000 / CFG.bonusPerSeconds);
+      r.rest = rest; r.bossPts = bossPts(r); r.bonus = Math.floor(rest / 1000 / CFG.bonusPerSeconds);
       r.total = Math.round(liveOf(r) + r.bossPts + r.bonus); r.deadline = null; r.phase = 'result';
       P.done[pid] = { pts: r.total, at: now, att: r.bossAtt }; P.dur = P.dur || {}; if (r.t0) P.dur[pid] = now - r.t0;
       if (!DEMO && S && S.posts.every(p => P.done[p])) P.finishedAt = now;
@@ -4570,7 +4592,7 @@ window.GAME = {
       return `<div class="tiles">${m.tiles.map((ch, k) => `<span class="${open.has(k) ? 'on' : ''}" style="animation-delay:${k * 70}ms">${open.has(k) ? esc(ch) : '?'}</span>`).join('')}</div>`;
     }
     function runView(box) {
-      const r = P.run, t = topicOf(r.postId), post = POST[r.postId], taskPh = ['intro', 'q', 'fb'].includes(r.phase), bossPh = ['bossIntro', 'bq', 'bfb', 'locked'].includes(r.phase);
+      const r = P.run, t = topicOf(r.postId), post = POST[r.postId], taskPh = ['intro', 'q', 'fb'].includes(r.phase), bossPh = ['bossIntro', 'bq', 'bfb'].includes(r.phase);
       const seg = [];
       for (let i = 0; i < r.n; i++) seg.push(`<span class="${r.tPts[i] != null ? 'ok' : taskPh && i === r.idx ? (r.phase === 'fb' && r.last && !r.last.full ? 'bad' : 'cur') : ''}"></span>`);
       seg.push(`<span class="wd ${r.wordOk ? 'ok' : r.phase === 'word' ? 'cur' : ''}"></span>`, `<span class="boss ${r.phase === 'result' ? 'ok' : bossPh ? 'cur' : ''}"></span>`);
@@ -4592,17 +4614,13 @@ window.GAME = {
       }
       if (r.phase === 'bossIntro') {
         const items = curBoss(), it = items[0];
-        box.innerHTML = `<div class="pv">${head}<div class="card boss-intro"><div class="boss-ic">🔐</div><small>TRESOR · BOSS-AUFGABE</small><h2>${esc(it.bossTitle)}</h2>${r.bossFails ? '<p class="warn">Neuer Fall mit neuen Zahlen – lest genau!</p>' : ''}<p class="case">${esc(it.bossText)}</p>${viz(it.bossViz)}
-          <ul class="struct"><li>🧩 ${items.length} Teile · alle müssen stimmen</li><li>⏱ Countdown ${mmss(r.bossSec * 1000)} – startet beim Öffnen</li><li>❌ Jede falsche Abgabe: −${CFG.bossWrongSeconds} s</li><li>💰 ${CFG.bossPoints - CFG.bossLockPenalty * r.bossFails > CFG.bossPoints / 2 ? CFG.bossPoints - CFG.bossLockPenalty * r.bossFails : CFG.bossPoints / 2} Punkte + 1 Bonuspunkt pro ${CFG.bonusPerSeconds} s Restzeit</li></ul>
-          <button class="btn boss huge" id="bgo">Tresor öffnen ⏱</button></div></div>`;
+        box.innerHTML = `<div class="pv">${head}<div class="card boss-intro"><div class="boss-ic">🔐</div><small>TRESOR · BOSS-AUFGABE</small><h2>${esc(it.bossTitle)}</h2><p class="case">${esc(it.bossText)}</p>${viz(it.bossViz)}
+          <ul class="struct"><li>🧩 ${items.length} Teile · alle müssen stimmen</li><li>🔓 Der Tresor bleibt offen, bis ihr ihn geknackt habt</li><li>🎁 Bonuszeit ${mmss(r.bossSec * 1000)}: +1 Punkt pro ${CFG.bonusPerSeconds} s Restzeit</li><li>💰 ${CFG.bossPoints} Punkte · jede falsche Abgabe −${CFG.bossWrongPenalty} (mindestens ${CFG.bossPoints / 2})</li></ul>
+          <button class="btn boss huge" id="bgo">Tresor öffnen 🔐</button></div></div>`;
         $('#bgo').onclick = openVault; return;
       }
       if (r.phase === 'bq') { const it = curBoss()[r.bIdx]; return qView(box, head, it, r.last && r.last.part === r.bIdx && !r.last.full ? r.last.ans : null); }
       if (r.phase === 'bfb') return fbView(box, head, curBoss()[r.bIdx], r.last);
-      if (r.phase === 'locked') {
-        box.innerHTML = `<div class="pv">${head}<div class="card center locked"><div class="boss-ic">⛔</div><h2>Der Tresor ist zugefallen!</h2><p>Die Zeit ist abgelaufen. Gleich bekommt ihr einen <b>neuen Fall mit neuen Zahlen</b>.</p><div class="lockcd"><b id="lockcd">${Math.max(0, Math.ceil((r.lockUntil - Date.now()) / 1000))}</b><small>Sekunden Sperre</small></div><p class="hint">Tresorpunkte für diese Etappe: −${CFG.bossLockPenalty}</p></div></div>`;
-        return;
-      }
       if (r.phase === 'result') return resultView(box, head);
     }
     function chip(it) { return it.stage === 'task' ? `<span class="sc task">🧮 Aufgabe ${it.no}/${it.of}</span>` : `<span class="sc boss">🔐 Tresor · Teil ${it.no}/${it.of}</span>`; }
@@ -4610,7 +4628,7 @@ window.GAME = {
       const r = P.run, boss = it.stage === 'boss';
       let inp = '';
       if (it.type === 'mc') inp = `<div class="opts">${it.opts.map((o, i) => `<button class="opt" data-i="${i}"><span class="ol">${'ABCDEF'[i]}</span>${esc(o.t)}</button>`).join('')}</div>`;
-      if (it.type === 'num') inp = `<div class="numrow"><input id="num" class="inp numi" inputmode="decimal" autocomplete="off" placeholder="Betrag"><span class="unit">${esc(it.unit || '')}</span></div><p class="hint">Ohne Tausendertrennzeichen oder mit ' – beides geht.</p>`;
+      if (it.type === 'num') inp = `<div class="numrow"><input id="num" class="inp numi" inputmode="decimal" autocomplete="off" placeholder="${!it.unit || it.unit.startsWith('CHF') ? 'Betrag' : 'Zahl'}"><span class="unit">${esc(it.unit || '')}</span></div><p class="hint">Ohne Tausendertrennzeichen oder mit ' – beides geht.</p>`;
       if (it.type === 'booking') { const ops = `<option value="">– Konto wählen –</option>` + it.accList.map(a => `<option>${esc(a)}</option>`).join(''); inp = it.lines.map((_, i) => `<div class="bk">${it.lines.length > 1 ? `<div class="bk-n">Buchung ${i + 1}</div>` : ''}<div class="bk-g"><label>Soll<select id="s${i}">${ops}</select></label><span class="sl">/</span><label>Haben<select id="h${i}">${ops}</select></label></div><label class="bk-a">Betrag CHF<input id="a${i}" class="inp" inputmode="decimal" autocomplete="off"></label></div>`).join(''); }
       const cbox = boss ? `<details class="case-box" ${it.no === 1 && !prefill ? 'open' : ''}><summary>🔐 ${esc(it.bossTitle)} – Fall anzeigen</summary><p>${esc(it.bossText)}</p>${viz(it.bossViz)}</details>` : '';
       const ptsInfo = boss ? '' : `<span class="qp">${taskPts(r)} Pkt.${r.tAtt[r.idx] > 1 ? ` · Versuch ${r.tAtt[r.idx]}` : ''}</span>`;
@@ -4637,9 +4655,9 @@ window.GAME = {
       if (it.type === 'booking') sol = `<table class="bkfb"><tr><th>Soll</th><th>Haben</th><th>Betrag</th></tr>${it.lines.map((L, i) => { const d = g.det[i], sOk = d.u.s === L[0], hOk = d.u.h === L[1]; return `${reveal ? `<tr class="sol"><td>${esc(L[0])}</td><td>${esc(L[1])}</td><td>${fmt(L[2])}</td></tr>` : ''}<tr class="you"><td class="${sOk ? 'gr' : 'rd'}">${mark(sOk)} ${esc(d.u.s || '—')}</td><td class="${hOk ? 'gr' : 'rd'}">${mark(hOk)} ${esc(d.u.h || '—')}</td><td class="${d.amt ? 'gr' : 'rd'}">${mark(d.amt)} ${d.u.a ? esc(d.u.a) : '—'}</td></tr>`; }).join('')}</table>${reveal ? (full ? '' : '<p class="hint">Grün hinterlegt: Lösung · darunter: eure Eingabe</p>') + tkonten(it.lines) : ''}`;
       let title, sub, btn, extra = '';
       if (boss) {
-        title = full ? 'Teil geknackt! 🔓' : 'Falsch!'; sub = full ? `Teil ${it.no} von ${it.of} gelöst` : `−${CFG.bossWrongSeconds} Sekunden vom Countdown`;
+        title = full ? 'Teil geknackt! 🔓' : 'Falsch!'; sub = full ? `Teil ${it.no} von ${it.of} gelöst` : bossPts(r) > CFG.bossPoints / 2 ? `−${CFG.bossWrongPenalty} Tresorpunkte` : 'Die Mindestpunkte habt ihr auf sicher';
         btn = full ? (curBoss().every((_, i) => r.bOk[i]) ? 'Tresor knacken 💰' : 'Nächster Teil ➜') : 'Korrigieren ✏️';
-        if (!reveal) extra = `<div class="nosol">🔒 Die Lösung wird nicht verraten – ✗ zeigt, was falsch war. Ihr könnt eure Eingabe korrigieren, die Uhr läuft weiter!</div>`;
+        if (!reveal) extra = `<div class="nosol">🔒 Die Lösung wird nicht verraten – ✗ zeigt, was falsch war. Korrigiert eure Antwort – ihr habt so viele Versuche, wie ihr braucht.</div>`;
       } else {
         title = full ? 'Richtig! 🔤' : part ? 'Fast – aber noch nicht ganz' : 'Leider falsch'; sub = full ? `+${r.tPts[r.idx]} Punkte` : 'Kein Buchstabe – nur ganz richtige Antworten zählen';
         btn = full ? (r.idx + 1 >= r.n ? 'Zum Losungswort 🧩' : 'Nächste Aufgabe ➜') : `Nochmals mit neuen Zahlen 🔁 (${Math.max(CFG.minTaskPoints, taskPts(r) - CFG.retryCost)} Pkt.)`;
@@ -4655,7 +4673,7 @@ window.GAME = {
       const r = P.run, pid = r.postId;
       const rows = r.tPts.map((p, i) => `<div><span>🔤 Aufgabe ${i + 1}${r.tAtt[i] > 1 ? ` (${r.tAtt[i]} Versuche)` : ''}</span><b class="gr">+${p}</b></div>`).join('')
         + `<div><span>🧩 Losungswort${r.wordTries ? ` (${r.wordTries + 1}. Versuch)` : ''}</span><b class="${r.wordPts ? 'gr' : 'rd'}">+${r.wordPts}</b></div>`
-        + `<div><span>🔐 Tresor${r.bossFails ? ` (${r.bossFails}× zugefallen)` : ''}</span><b class="gr">+${r.bossPts}</b></div>`
+        + `<div><span>🔐 Tresor${r.bossFails ? ` (${r.bossFails}× falsch)` : ''}</span><b class="gr">+${r.bossPts}</b></div>`
         + `<div><span>⏱ Zeitbonus (${mmss(r.rest)} Restzeit)</span><b class="gr">+${r.bonus}</b></div>`;
       box.innerHTML = `<div class="pv">${head}<div class="card res good"><div class="vault-open">💰</div><h2>Tresor geknackt!</h2><p class="big-rank">+${r.total} Punkte</p>${tilesHtml(r, true)}<div class="ilist">${rows}</div>
         ${DEMO ? `<button class="btn pri huge" id="bagain">Nochmals mit neuen Zahlen 🔄</button><a class="btn" href="?demo">Zurück zur Übersicht</a>` : S && S.posts.every(p => P.done[p]) ? '<button class="btn pri huge" id="bnext">Zum Ziel 🏁</button>' : '<button class="btn pri huge" id="bnext">Nächste Etappe freigeschaltet ➜</button>'}</div></div>`;
@@ -4675,7 +4693,7 @@ window.GAME = {
   }
 
   // ------------------------------------------------------------------ router
-  document.title = G.title + ' – Buchungssätze';
+  document.title = G.title + (G.tab ? ' – ' + G.tab : '');
   window.__rallye = { buildPost, taskItem, bossItems, stageMeta, chunks, scramble, grade, parseNum, fmt, makeRng, CFG, MAXPTS };
   const hostId = QS.get('host'), gId = QS.get('g'), demo = QS.get('demo');
   const ok = s => /^[A-Z0-9]{5}$/.test(s || '');
