@@ -242,6 +242,7 @@ h2{font-size:1.25em}
 .word-card{border:3px solid #fcd34d;background:linear-gradient(160deg,#fffbeb,#fff)}.word-card.shake{animation:shake .12s 5}
 .kick{font-weight:900;letter-spacing:.2em;color:#b45309}
 .riddle{font-weight:800;font-size:1.05em;background:#fff;border-radius:12px;padding:10px 12px;text-align:left}
+.slots{display:flex;justify-content:center;flex-wrap:wrap;gap:5px;margin:4px 0 6px}.slots span{width:34px;height:42px;border-bottom:4px solid #cbd5e1;display:grid;place-items:center;font-size:1.35em;font-weight:900;color:#15803d}.slots span.on{border-color:#16a34a;background:#dcfce7;border-radius:8px 8px 0 0}.slots span.new{animation:popin .5s cubic-bezier(.2,1.6,.4,1) both}.winfo b{color:#7c3aed}
 .wordi{text-align:center;font-size:1.6em;font-weight:900;letter-spacing:.18em;text-transform:uppercase}
 .newl{background:#fffbeb;border-radius:12px;padding:10px;margin:10px 0;font-weight:900;text-align:center}.newl b{display:inline-grid;place-items:center;width:38px;height:44px;margin:0 3px;border-radius:9px;background:linear-gradient(160deg,#fde68a,#f59e0b);color:#78350f;font-size:1.3em;animation:popin .5s cubic-bezier(.2,1.6,.4,1) both}
 .steps span.wd{flex:.6;background:#fde68a}.steps span.wd.ok{background:#f59e0b}.steps span.boss{flex:1.2}
@@ -3900,7 +3901,7 @@ window.GAME = {
 (function () {
   'use strict';
   const G = window.GAME;
-  const CFG = Object.assign({ taskPoints: 10, retryCost: 3, minTaskPoints: 2, wordPoints: 10, bossPoints: 40, bossWrongPenalty: 2, bonusPerSeconds: 10, tasksPerStage: 4, bossMinutes: 5, gameMinutes: 35, fastSeconds: 480, showSolutions: false, topicPrefix: 'lernrallye' }, G.config || {});
+  const CFG = Object.assign({ taskPoints: 10, retryCost: 3, minTaskPoints: 2, wordPoints: 10, hintSeconds: 30, hintCost: 2, bossPoints: 40, bossWrongPenalty: 2, bonusPerSeconds: 10, tasksPerStage: 4, bossMinutes: 5, gameMinutes: 35, fastSeconds: 480, showSolutions: false, topicPrefix: 'lernrallye' }, G.config || {});
   const QS = new URLSearchParams(location.search);
   const TEST = QS.has('test');
   const BROKERS = QS.get('broker') ? QS.get('broker').split(',') : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
@@ -4454,7 +4455,7 @@ window.GAME = {
     const cache = new Map();
     const save = () => { if (!DEMO) store.set(KEY, P); };
     const me = () => S && P && S.groups.find(g => g.gid === P.gid);
-    const BOSSPH = ['bq', 'bfb'];
+    const BOSSPH = ['bq', 'bfb', 'word'];
     if (P && P.run && P.run.phase === 'locked') { P.run.phase = 'bossIntro'; P.run.lockUntil = null; } // Spielstand aus älterer Version
     const liveOf = r => r ? r.tPts.reduce((s, x) => s + (x || 0), 0) + (r.wordPts || 0) : 0;
     const total = () => Object.values(P.done).reduce((s, d) => s + d.pts, 0) + (P.run && P.run.phase !== 'result' ? liveOf(P.run) : 0);
@@ -4484,7 +4485,7 @@ window.GAME = {
         if (P && P.run && BOSSPH.includes(P.run.phase)) {
           const r = P.run;
           if (S.phase === 'paused' && !r.pausedAt) { r.pausedAt = Date.now(); save(); }
-          if (S.phase !== 'paused' && r.pausedAt) { const d = Date.now() - r.pausedAt; if (r.deadline) r.deadline += d; if (r.lockUntil) r.lockUntil += d; r.pausedAt = null; save(); }
+          if (S.phase !== 'paused' && r.pausedAt) { const d = Date.now() - r.pausedAt; if (r.deadline) r.deadline += d; if (r.lockUntil) r.lockUntil += d; if (r.wordAt) r.wordAt += d; r.pausedAt = null; save(); }
         }
         if (prev && prev.phase !== 'ended' && S.phase === 'ended') bigBoom();
         refresh();
@@ -4531,6 +4532,10 @@ window.GAME = {
       const hc = $('#hclock'); if (hc && S && S.endsAt) { const now = S.phase === 'paused' ? S.pausedAt : Date.now() + off; hc.textContent = '⏱ ' + mmss(S.endsAt - now); }
       const r = P && P.run; if (!r) return;
       const now = r.pausedAt || Date.now();
+      if (r.phase === 'word' && r.wordAt) {
+        const h = hintsNow(r); if (h !== (r.hints || 0)) { r.hints = h; save(); const s = $('#wslots'); if (s) { s.innerHTML = slotsHtml(r); const last = s.querySelectorAll('span.on'); s.querySelectorAll('span').forEach((x, i) => { if (x.classList.contains('on') && i === hintOrder()[h - 1]) x.classList.add('new'); }); } }
+        const wi = $('#winfo'); if (wi) wi.innerHTML = wordInfo(r);
+      }
       if ((r.phase === 'bq' || r.phase === 'bfb') && r.deadline) {
         const rem = r.deadline - now, el = $('#btimer'); if (el) el.innerHTML = bossClock(rem, r.bossSec * 1000);
       }
@@ -4610,19 +4615,30 @@ window.GAME = {
     }
     function afterTaskFb() {
       const r = P.run;
-      if (r.last && r.last.full) { r.idx++; r.last = null; sel = null; r.phase = r.idx >= r.n ? 'word' : 'q'; }
+      if (r.last && r.last.full) { r.idx++; r.last = null; sel = null; r.phase = r.idx >= r.n ? 'word' : 'q'; if (r.phase === 'word') { r.wordAt = Date.now(); r.hints = 0; } }
       else { r.tAtt[r.idx]++; r.last = null; sel = null; r.phase = 'q'; }
       commit();
     }
     const norm = s => String(s || '').toUpperCase().replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/[^A-Z]/g, '');
+    // Hinweise: alle CFG.hintSeconds Sekunden ein Buchstabe an der richtigen Stelle (höchstens alle bis auf einen)
+    const hintOrder = () => { const r = P.run, L = meta().word.length; return memo(`h|${base(r)}`, () => makeRng(base(r) + '|h').shuffle(Array.from({ length: L }, (_, i) => i))); };
+    const hintMax = () => Math.max(0, meta().word.length - 1);
+    function hintsNow(r) { if (!r.wordAt) return 0; const el = (r.pausedAt || Date.now()) - r.wordAt; return Math.min(hintMax(), Math.max(0, Math.floor(el / (CFG.hintSeconds * 1000)))); }
+    const wordBase = r => r.wordTries === 0 ? CFG.wordPoints : r.wordTries === 1 ? Math.round(CFG.wordPoints / 2) : 0;
+    const wordNow = r => Math.max(0, wordBase(r) - CFG.hintCost * (r.hints || 0));
+    function slotsHtml(r) { const w = meta().word, open = new Set(hintOrder().slice(0, r.hints || 0)); return w.split('').map((ch, i) => `<span class="${open.has(i) ? 'on' : ''}">${open.has(i) ? esc(ch) : ''}</span>`).join(''); }
+    function wordInfo(r) {
+      const left = (r.hints || 0) >= hintMax() ? null : CFG.hintSeconds * 1000 * ((r.hints || 0) + 1) - ((r.pausedAt || Date.now()) - r.wordAt);
+      return `${left != null ? `💡 Nächster Buchstabe in <b>${mmss(left)}</b>` : '💡 Alle Hinweise sind gesetzt'} · Wortpunkte jetzt: <b>${wordNow(r)}</b>${r.wordTries ? ` · ${r.wordTries} Fehlversuch${r.wordTries > 1 ? 'e' : ''}` : ''}`;
+    }
     function checkWord() {
       const r = P.run, m = meta(), v = norm(($('#word') || {}).value);
       if (!v) return toast('Bitte das Losungswort eingeben.');
       if (v === norm(m.word)) {
-        r.wordOk = true; r.wordPts = r.wordTries === 0 ? CFG.wordPoints : r.wordTries === 1 ? Math.round(CFG.wordPoints / 2) : 0;
+        r.hints = hintsNow(r); r.wordOk = true; r.wordPts = wordNow(r);
         addEv('word', r.postId); r.phase = 'bossIntro'; boom({ particleCount: 90, spread: 90 }); commit();
       } else {
-        r.wordTries++; save(); send();
+        r.wordTries++; save(); send(); const wi = $('#winfo'); if (wi) wi.innerHTML = wordInfo(r);
         const c = $('.word-card'); if (c) { c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); }
         toast('Das ist nicht das Losungswort – schaut euch die Buchstaben nochmals an.');
       }
@@ -4666,12 +4682,13 @@ window.GAME = {
       if (r.phase === 'q') return qView(box, head + tilesHtml(r), curTask(), null);
       if (r.phase === 'fb') return fbView(box, head, curTask(), r.last);
       if (r.phase === 'word') {
-        const m = meta();
+        const m = meta(); if (!r.wordAt) { r.wordAt = Date.now(); save(); } r.hints = hintsNow(r);
         box.innerHTML = `<div class="pv">${head}<div class="card center word-card"><div class="boss-ic">🧩</div><small class="kick">LOSUNGSWORT</small><h2>Alle Buchstaben gesammelt!</h2>${tilesHtml(r, true)}<p class="riddle">❓ ${esc(m.riddle)}</p>
+          <div class="slots" id="wslots" aria-label="Losungswort mit Hinweisen">${slotsHtml(r)}</div><p class="hint winfo" id="winfo">${wordInfo(r)}</p>
           <input id="word" class="inp wordi" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="Losungswort"><button class="btn boss huge" id="bw">Tresor-Code prüfen 🔓</button>
-          ${r.wordTries ? `<p class="hint">${r.wordTries} Fehlversuch${r.wordTries > 1 ? 'e' : ''} · Wortpunkte: ${r.wordTries === 1 ? Math.round(CFG.wordPoints / 2) : 0}</p>` : `<p class="hint">Im ersten Versuch richtig: +${CFG.wordPoints} Punkte</p>`}${DEMO ? `<p class="nosol">👀 Vorschau – Losungswort: <b>${esc(m.word)}</b></p>` : ''}</div></div>`;
+          ${DEMO ? `<p class="nosol">👀 Vorschau – Losungswort: <b>${esc(m.word)}</b></p>` : ''}</div></div>`;
         $('#bw').onclick = checkWord; $('#word').addEventListener('keydown', e => { if (e.key === 'Enter') checkWord(); });
-        if (TEST) window.__solve = () => { $('#word').value = m.word; };
+        if (TEST) { window.__solve = () => { $('#word').value = m.word; }; window.__hintSkip = (k) => { r.wordAt -= (k || 1) * CFG.hintSeconds * 1000; tickTimer(); }; }
         return;
       }
       if (r.phase === 'bossIntro') {
@@ -4734,7 +4751,7 @@ window.GAME = {
     function resultView(box, head) {
       const r = P.run, pid = r.postId;
       const rows = r.tPts.map((p, i) => `<div><span>🔤 Aufgabe ${i + 1}${r.tAtt[i] > 1 ? ` (${r.tAtt[i]} Versuche)` : ''}</span><b class="gr">+${p}</b></div>`).join('')
-        + `<div><span>🧩 Losungswort${r.wordTries ? ` (${r.wordTries + 1}. Versuch)` : ''}</span><b class="${r.wordPts ? 'gr' : 'rd'}">+${r.wordPts}</b></div>`
+        + `<div><span>🧩 Losungswort${r.wordTries ? ` (${r.wordTries + 1}. Versuch)` : ''}${r.hints ? ` · ${r.hints} Hinweis${r.hints > 1 ? 'e' : ''}` : ''}</span><b class="${r.wordPts ? 'gr' : 'rd'}">+${r.wordPts}</b></div>`
         + `<div><span>🔐 Tresor${r.bossFails ? ` (${r.bossFails}× falsch)` : ''}</span><b class="gr">+${r.bossPts}</b></div>`
         + `<div><span>⏱ Zeitbonus (${mmss(r.rest)} Restzeit)</span><b class="gr">+${r.bonus}</b></div>`;
       box.innerHTML = `<div class="pv">${head}<div class="card res good"><div class="vault-open">💰</div><h2>Tresor geknackt!</h2><p class="big-rank">+${r.total} Punkte</p>${tilesHtml(r, true)}<div class="ilist">${rows}</div>
